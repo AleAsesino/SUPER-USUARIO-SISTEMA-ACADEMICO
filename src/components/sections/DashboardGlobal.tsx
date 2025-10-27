@@ -245,7 +245,7 @@ export default function DashboardGlobal() {
           <Card className="bg-white">
             <CardHeader>
               <CardTitle className="text-[#4C1F7A]">
-                Inscripciones Mensuales
+                Estudiantes registrados mensualmente
               </CardTitle>
             </CardHeader>
             <CardContent>
