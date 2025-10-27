@@ -1,3 +1,4 @@
+// ...existing code...
 import { useState, useEffect, useCallback } from "react";
 import axios, { AxiosRequestConfig, Method } from "axios";
 
@@ -20,18 +21,28 @@ export function useAxios<T>({
   const [loading, setLoading] = useState<boolean>(false);
   const [error, setError] = useState<string | null>(null);
 
+  // Resuelve base desde .env (Vite): si la URL es absoluta, la usamos tal cual.
+  const resolveUrl = (u: string) => {
+    const base = (import.meta as any).env?.VITE_API_URL ?? "";
+    // si ya es absoluta (http(s) o protocolo relativo //) devolver tal cual
+    if (/^(https?:)?\/\//i.test(u)) return u;
+    // unir base + ruta, cuidando barras
+    if (!base) return u;
+    return `${base.replace(/\/$/, "")}/${u.replace(/^\//, "")}`;
+  };
+
   const fetchData = useCallback(async () => {
     setLoading(true);
     setError(null);
     try {
       const response = await axios({
-        url,
+        url: resolveUrl(url),
         method,
         data: body,
         ...config,
       });
       setData(response.data);
-      return response.data
+      return response.data;
     } catch (err: any) {
       setError(err.message || "Error al realizar la petición");
     } finally {
@@ -47,3 +58,4 @@ export function useAxios<T>({
 
   return { data, loading, error, fetchData }; // <-- exponemos fetchData para manual
 }
+// ...existing code...

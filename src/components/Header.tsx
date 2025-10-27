@@ -31,7 +31,7 @@ export default function Header({ showNotifications, setShowNotifications, setAct
     onLogout();
   }
   const { data, loading, error } = useAuthAxios<PerfilDTO>({
-    url: "http://localhost:8080/sistema/perfil",
+    url: "/sistema/perfil",
     token: token??"",
     method: "GET"
     

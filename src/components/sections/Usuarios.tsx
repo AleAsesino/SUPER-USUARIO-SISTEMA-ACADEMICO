@@ -1,4 +1,6 @@
+// ...existing code...
 import { useState, useEffect } from 'react';
+import axios from 'axios';
 import { motion } from 'motion/react';
 import { Search, Eye, Lock, Unlock, RefreshCw, Trash2, CheckCircle, ChevronsLeft, ChevronLeft, ChevronRight } from 'lucide-react';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../ui/table';
@@ -26,19 +28,24 @@ import { EstudianteDTO } from '../../types/EstudianteDTO';
 import { DocenteDTO } from '../../types/DocenteDTO';
 import { AdminInstitucionalDTO } from '../../types/AdminInstitucionalDTO';
 
-
-
 export default function Usuarios() {
-  const API_URL = import.meta.env.VITE_API_URL;
   const token = localStorage.getItem("token") ?? "";
+
+  // helper: resolver base URL usando VITE_API_URL (acepta rutas absolutas)
+  const resolveUrl = (u: string) => {
+    const base = (import.meta as any).env?.VITE_API_URL ?? "";
+    if (/^(https?:)?\/\//i.test(u)) return u;
+    if (!base) return u;
+    return `${base.replace(/\/$/, "")}/${u.replace(/^\//, "")}`;
+  };
 
   // PAGINACIÓN
   const [page, setPage] = useState<number>(0);
   const [size, setSize] = useState<number>(10);
 
-  // listado principal (backend)
+  // listado principal (backend) - useAuthAxios ya resuelve base
   const { data: usuariosData, loading: loadingUsuarios, error: errorUsuarios, fetchData: fetchUsuarios } = useAuthAxios<UsuarioDTO[]>({
-    url: `${API_URL}/administracion-usuario-sistema?page=${page}&size=${size}`,
+    url: `/administracion-usuario-sistema?page=${page}&size=${size}`,
     token,
     method: "GET"
   });
@@ -70,16 +77,17 @@ export default function Usuarios() {
 
   const [blockingId, setBlockingId] = useState<number | null>(null);
 
-  // Bloquear / Desbloquear
+  // Bloquear / Desbloquear (axios + resolveUrl)
   const handleBlock = async (id: number, currentState: string) => {
     try {
       setBlockingId(id);
       const isActive = (currentState ?? '').toString().toUpperCase() === 'ACTIVO';
       const endpoint = isActive
-        ? `http://localhost:8080/administracion-usuario-sistema/bloquear/${id}`
-        : `http://localhost:8080/administracion-usuario-sistema/desbloquear/${id}`;
+        ? `/administracion-usuario-sistema/bloquear/${id}`
+        : `/administracion-usuario-sistema/desbloquear/${id}`;
 
-      const resp = await fetch(endpoint, {
+      const resp = await axios({
+        url: resolveUrl(endpoint),
         method: 'PUT',
         headers: {
           'Content-Type': 'application/json',
@@ -87,16 +95,11 @@ export default function Usuarios() {
         }
       });
 
-      if (!resp.ok) {
-        const txt = await resp.text();
-        throw new Error(txt || 'Error en la petición de bloqueo');
-      }
-
-      const updated: Partial<UsuarioDTO> | null = await resp.json().catch(() => null);
+      const updated: Partial<UsuarioDTO> | null = resp.data ?? null;
 
       setLocalUsers(prev => prev.map(u => {
         if (u.idUsuario !== id) return u;
-        if (updated && updated.idUsuario === id) return { ...u, ...updated } as UsuarioDTO;
+        if (updated && (updated.idUsuario === id || updated.estado)) return { ...u, ...updated } as UsuarioDTO;
         const newEstado = isActive ? 'BLOQUEADO' : 'ACTIVO';
         return { ...u, estado: newEstado } as UsuarioDTO;
       }));
@@ -115,15 +118,16 @@ export default function Usuarios() {
   // Aceptar pendiente
   const handleAccept = async (id: number) => {
     try {
-      const resp = await fetch(`http://localhost:8080/administracion-usuario-sistema/aceptar/${id}`, {
+      const resp = await axios({
+        url: resolveUrl(`/administracion-usuario-sistema/aceptar/${id}`),
         method: 'PUT',
         headers: {
           'Content-Type': 'application/json',
           ...(token ? { Authorization: `Bearer ${token}` } : {})
         }
       });
-      if (!resp.ok) throw new Error('Error al aprobar usuario');
-      const updated = await resp.json().catch(() => null);
+
+      const updated = resp.data ?? null;
       setLocalUsers(prev => prev.map(u => u.idUsuario === id ? ({ ...(u as any), ...(updated ?? { estado: 'ACTIVO' }) } as UsuarioDTO) : u));
       toast.success('Usuario aprobado exitosamente');
     } catch (err: any) {
@@ -135,13 +139,13 @@ export default function Usuarios() {
   // Eliminar usuario
   const handleDelete = async (id: number) => {
     try {
-      const resp = await fetch(`http://localhost:8080/administracion-usuario-sistema/${id}`, {
+      await axios({
+        url: resolveUrl(`/administracion-usuario-sistema/${id}`),
         method: 'DELETE',
         headers: {
           ...(token ? { Authorization: `Bearer ${token}` } : {})
         }
       });
-      if (!resp.ok) throw new Error('Error al eliminar usuario');
       setLocalUsers(prev => prev.filter(u => u.idUsuario !== id));
       setDeleteDialog(null);
       toast.success('Usuario eliminado');
@@ -151,7 +155,7 @@ export default function Usuarios() {
     }
   };
 
-  // Cargar detalle role-specific (usa fetch directo para evitar dependencias de hooks manuales)
+  // Cargar detalle role-specific usando axios
   const loadRoleDetail = async (user: UsuarioDTO) => {
     setDetalleEstudiante(null);
     setDetalleDocente(null);
@@ -164,36 +168,24 @@ export default function Usuarios() {
       const headers = { ...(token ? { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' } : {}) };
 
       if (user.rol?.toUpperCase() === 'ESTUDIANTE') {
-        const r = await fetch(`http://localhost:8080/administracion-estudiante-sistema/info/${user.idUsuario}`, { headers });
-        if (r.ok) {
-          const data: EstudianteDTO = await r.json();
-          setDetalleEstudiante(data);
-          setFormEstudiante({ ...data });
-        } else {
-          setDetalleEstudiante(null);
-        }
+        const r = await axios({ url: resolveUrl(`/administracion-estudiante-sistema/info/${user.idUsuario}`), method: 'GET', headers });
+        const data: EstudianteDTO = r.data;
+        setDetalleEstudiante(data);
+        setFormEstudiante({ ...data });
       } else if (user.rol?.toUpperCase() === 'DOCENTE') {
-        const r = await fetch(`http://localhost:8080/administracion-docente-sistema/info/${user.idUsuario}`, { headers });
-        if (r.ok) {
-          const data: DocenteDTO = await r.json();
-          setDetalleDocente(data);
-          setFormDocente({ ...data });
-        } else {
-          setDetalleDocente(null);
-        }
+        const r = await axios({ url: resolveUrl(`/administracion-docente-sistema/info/${user.idUsuario}`), method: 'GET', headers });
+        const data: DocenteDTO = r.data;
+        setDetalleDocente(data);
+        setFormDocente({ ...data });
       } else if (
         user.rol?.toUpperCase() === 'ADMINISTRADOR_INSTITUCIONAL' ||
         user.rol?.toUpperCase() === 'ADMIN INSTITUCIONAL' ||
         user.rol?.toUpperCase() === 'ADMIN_INSTITUCIONAL'
       ) {
-        const r = await fetch(`http://localhost:8080/administracion-adminInst-sistema/info/${user.idUsuario}`, { headers });
-        if (r.ok) {
-          const data: AdminInstitucionalDTO = await r.json();
-          setDetalleAdminInst(data);
-          setFormAdminInst({ ...data });
-        } else {
-          setDetalleAdminInst(null);
-        }
+        const r = await axios({ url: resolveUrl(`/administracion-adminInst-sistema/info/${user.idUsuario}`), method: 'GET', headers });
+        const data: AdminInstitucionalDTO = r.data;
+        setDetalleAdminInst(data);
+        setFormAdminInst({ ...data });
       }
     } catch (err) {
       console.error('Error cargando detalle role-specific', err);
@@ -211,12 +203,11 @@ export default function Usuarios() {
   // Abrir edición
   const handleEdit = async (user: UsuarioDTO) => {
     setSelectedUser(user);
-    // asegurar que detalle + form estén cargados antes de cambiar a edit
     await loadRoleDetail(user);
     setViewMode('edit');
   };
 
-  // Guardar cambios role-specific usando PUT y form states
+  // Guardar cambios role-specific usando axios
   const handleSaveRoleUpdate = async () => {
     if (!selectedUser) return;
     try {
@@ -227,9 +218,8 @@ export default function Usuarios() {
 
       if (selectedUser.rol?.toUpperCase() === 'ESTUDIANTE' && formEstudiante) {
         const payload = { ...formEstudiante } as EstudianteDTO;
-        const r = await fetch(`http://localhost:8080/administracion-estudiante-sistema`, { method: 'PUT', headers, body: JSON.stringify(payload) });
-        if (!r.ok) throw new Error(await r.text());
-        const updated: EstudianteDTO = await r.json().catch(() => payload);
+        const r = await axios({ url: resolveUrl(`/administracion-estudiante-sistema`), method: 'PUT', headers, data: payload });
+        const updated: EstudianteDTO = r.data ?? payload;
         setDetalleEstudiante(updated);
         setFormEstudiante({ ...updated });
         setSelectedUser(prev => prev ? ({ ...prev, email: updated.email ?? prev.email, nombreCompleto: `${updated.nombre} ${updated.apellidoPaterno} ${updated.apellidoMaterno}` }) : prev);
@@ -237,9 +227,8 @@ export default function Usuarios() {
         toast.success('Estudiante actualizado');
       } else if (selectedUser.rol?.toUpperCase() === 'DOCENTE' && formDocente) {
         const payload = { ...formDocente } as DocenteDTO;
-        const r = await fetch(`http://localhost:8080/administracion-docente-sistema`, { method: 'PUT', headers, body: JSON.stringify(payload) });
-        if (!r.ok) throw new Error(await r.text());
-        const updated: DocenteDTO = await r.json().catch(() => payload);
+        const r = await axios({ url: resolveUrl(`/administracion-docente-sistema`), method: 'PUT', headers, data: payload });
+        const updated: DocenteDTO = r.data ?? payload;
         setDetalleDocente(updated);
         setFormDocente({ ...updated });
         setSelectedUser(prev => prev ? ({ ...prev, email: updated.email ?? prev.email, nombreCompleto: `${updated.nombre} ${updated.apellidoPaterno} ${updated.apellidoMaterno}` }) : prev);
@@ -251,9 +240,8 @@ export default function Usuarios() {
          selectedUser.rol?.toUpperCase() === 'ADMIN_INSTITUCIONAL') && formAdminInst
       ) {
         const payload = { ...formAdminInst } as AdminInstitucionalDTO;
-        const r = await fetch(`http://localhost:8080/administracion-adminInst-sistema`, { method: 'PUT', headers, body: JSON.stringify(payload) });
-        if (!r.ok) throw new Error(await r.text());
-        const updated: AdminInstitucionalDTO = await r.json().catch(() => payload);
+        const r = await axios({ url: resolveUrl(`/administracion-adminInst-sistema`), method: 'PUT', headers, data: payload });
+        const updated: AdminInstitucionalDTO = r.data ?? payload;
         setDetalleAdminInst(updated);
         setFormAdminInst({ ...updated });
         setSelectedUser(prev => prev ? ({ ...prev, email: updated.email ?? prev.email, nombreCompleto: `${updated.nombre} ${updated.apellidoPaterno} ${updated.apellidoMaterno}` }) : prev);
@@ -261,8 +249,8 @@ export default function Usuarios() {
         toast.success('Administrador institucional actualizado');
       }
 
-      // refrescar listado
-      await fetchUsuarios?.({ url: `http://localhost:8080/administracion-usuario-sistema?page=${page}&size=${size}` });
+      // refrescar listado (useAuthAxios acepta overrides)
+      await fetchUsuarios?.({ url: `/administracion-usuario-sistema?page=${page}&size=${size}` });
       setViewMode('view');
     } catch (err: any) {
       console.error(err);
@@ -384,7 +372,6 @@ export default function Usuarios() {
               <motion.tr key={user.idUsuario} initial={{ opacity: 0, x: -20 }} animate={{ opacity: 1, x: 0 }} transition={{ delay: index * 0.05 }} className="cursor-pointer transition-all duration-300">
                 <TableCell>
                   <div className="flex items-center gap-3">
-                    
                     <div className="w-10 h-10 rounded-full overflow-hidden border-2 border-[#FF8000]/30 bg-gray-100 flex items-center justify-center text-sm text-gray-600">
                       {user.urlImage ? (
                         <img src={user.urlImage} alt={user.nombreCompleto} className="w-full h-full object-cover" />
@@ -470,9 +457,7 @@ export default function Usuarios() {
               <motion.div initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} className="flex-1 overflow-y-auto px-8 py-7 space-y-6 bg-white">
                 <div className="flex flex-col items-center gap-4 pb-6">
                   <div className="relative">
-                    
                     <div className="w-32 h-32 rounded-full overflow-hidden ring-4 ring-[#FF8000]/30 shadow-xl bg-gray-100 flex items-center justify-center text-2xl text-gray-600">
-                      { /* preferir detalle role-specific si existe, sino selectedUser.urlImage */ }
                       { (detalleEstudiante?.urlImage ?? detalleDocente?.urlImage ?? detalleAdminInst?.urlImage ?? selectedUser.urlImage) ? (
                         <img
                           src={detalleEstudiante?.urlImage ?? detalleDocente?.urlImage ?? detalleAdminInst?.urlImage ?? selectedUser.urlImage}
@@ -483,7 +468,7 @@ export default function Usuarios() {
                         (selectedUser.nombreCompleto ?? '').split(' ').map(n => n[0]).slice(0,2).join('')
                       ) }
                     </div>
-                   
+
                     <div className="absolute bottom-1 right-1">
                       <div className="w-8 h-8 rounded-full bg-gradient-to-br from-[#FF8000] to-[#FF9933] flex items-center justify-center shadow-lg">
                         <Badge className={selectedUser.rol === 'ADMINISTRADOR_INSTITUCIONAL' ? 'bg-[#4C1F7A] text-white' : selectedUser.rol === 'DOCENTE' ? 'bg-[#219B9D] text-white' : 'bg-[#FF8000] text-white'}>
@@ -505,63 +490,84 @@ export default function Usuarios() {
 
                 {viewMode === 'view' ? (
                   <div className="space-y-6">
-                    
+                    {/* Información general (vertical) */}
+                    <div className="bg-white border border-[#4C1F7A]/20 p-5 rounded-2xl shadow-sm">
+                      <div className="flex flex-col gap-3 text-sm">
+                        <div>
+                          <p className="text-xs text-gray-500">Email</p>
+                          <p className="text-[#4C1F7A] font-semibold break-words">{selectedUser.email}</p>
+                        </div>
 
-                    {/* ESTUDIANTE: mostrar detalle completo desde detalleEstudiante */}
+                        <div>
+                          <p className="text-xs text-gray-500">Fecha Registro</p>
+                          <p className="text-[#4C1F7A] font-semibold">{selectedUser.fechaRegistro ? new Date(selectedUser.fechaRegistro!).toLocaleString() : '—'}</p>
+                        </div>
+
+                        <div>
+                          <p className="text-xs text-gray-500">Idioma</p>
+                          <p className="text-[#4C1F7A] font-semibold">{selectedUser.idiomaPreferido ?? '—'}</p>
+                        </div>
+
+                        <div>
+                          <p className="text-xs text-gray-500">Estado</p>
+                          <p className="text-[#4C1F7A] font-semibold">{selectedUser.estado}</p>
+                        </div>
+                      </div>
+                    </div>
+
+                    {/* ESTUDIANTE */}
                     {selectedUser.rol?.toUpperCase() === 'ESTUDIANTE' && (
-                      <>
-                        <div className="bg-white border border-[#4C1F7A]/20 p-5 rounded-2xl shadow-sm">
-                          <div className="flex flex-col gap-3 text-sm">
-                            <div>
-                              <p className="text-xs text-gray-500">Nombres</p>
-                              <p className="text-[#4C1F7A] font-semibold break-words">{detalleEstudiante?.nombre ?? '—'}</p>
-                            </div>
-                            <div>
-                              <p className="text-xs text-gray-500">Apellido Paterno</p>
-                              <p className="text-[#4C1F7A] font-semibold break-words">{detalleEstudiante?.apellidoPaterno ?? '—'}</p>
-                            </div>
-                            <div>
-                              <p className="text-xs text-gray-500">Apellido Materno</p>
-                              <p className="text-[#4C1F7A] font-semibold break-words">{detalleEstudiante?.apellidoMaterno ?? '—'}</p>
-                            </div>
-                            <div>
-                              <p className="text-xs text-gray-500">Fecha de Nacimiento</p>
-                              <p className="text-[#4C1F7A] font-semibold">{detalleEstudiante?.fechaNacimiento ? new Date(detalleEstudiante.fechaNacimiento).toLocaleDateString() : '—'}</p>
-                            </div>
-                            <div>
-                              <p className="text-xs text-gray-500">Celular</p>
-                              <p className="text-[#4C1F7A] font-semibold break-words">{detalleEstudiante?.celular ?? '—'}</p>
-                            </div>
-                            <div>
-                              <p className="text-xs text-gray-500">Email</p>
-                              <p className="text-[#4C1F7A] font-semibold break-words">{detalleEstudiante?.email ?? '—'}</p>
-                            </div>
-                            <div>
-                              <p className="text-xs text-gray-500">Idioma preferido</p>
-                              <p className="text-[#4C1F7A] font-semibold">{detalleEstudiante?.idiomaPreferido ?? '—'}</p>
-                            </div>
-                            <div>
-                              <p className="text-xs text-gray-500">Fecha registro</p>
-                              <p className="text-[#4C1F7A] font-semibold">{detalleEstudiante?.fechaRegistro ? new Date(detalleEstudiante.fechaRegistro).toLocaleString() : '—'}</p>
-                            </div>
-                            <div>
-                              <p className="text-xs text-gray-500">URL de imagen</p>
-                              <p className="text-[#4C1F7A] font-semibold">{detalleEstudiante?.urlImage ?? '—'}</p>
-                            </div>
-                            <div>
-                              <p className="text-xs text-gray-500">Imagen Public ID</p>
-                              <p className="text-[#4C1F7A] font-semibold">{detalleEstudiante?.imagenPublicId ?? '—'}</p>
-                            </div>
-                            <div>
-                              <p className="text-xs text-gray-500">Nivel Academico</p>
-                              <p className="text-[#4C1F7A] font-semibold">{detalleEstudiante?.nivelAcademico ?? '—'}</p>
-                            </div>
+                      <div className="bg-white border border-[#4C1F7A]/20 p-5 rounded-2xl shadow-sm">
+                        <div className="flex flex-col gap-3 text-sm">
+                          <div>
+                            <p className="text-xs text-gray-500">Nombres</p>
+                            <p className="text-[#4C1F7A] font-semibold break-words">{detalleEstudiante?.nombre ?? '—'}</p>
+                          </div>
+                          <div>
+                            <p className="text-xs text-gray-500">Apellido Paterno</p>
+                            <p className="text-[#4C1F7A] font-semibold break-words">{detalleEstudiante?.apellidoPaterno ?? '—'}</p>
+                          </div>
+                          <div>
+                            <p className="text-xs text-gray-500">Apellido Materno</p>
+                            <p className="text-[#4C1F7A] font-semibold break-words">{detalleEstudiante?.apellidoMaterno ?? '—'}</p>
+                          </div>
+                          <div>
+                            <p className="text-xs text-gray-500">Fecha de Nacimiento</p>
+                            <p className="text-[#4C1F7A] font-semibold">{detalleEstudiante?.fechaNacimiento ? new Date(detalleEstudiante.fechaNacimiento).toLocaleDateString() : '—'}</p>
+                          </div>
+                          <div>
+                            <p className="text-xs text-gray-500">Celular</p>
+                            <p className="text-[#4C1F7A] font-semibold break-words">{detalleEstudiante?.celular ?? '—'}</p>
+                          </div>
+                          <div>
+                            <p className="text-xs text-gray-500">Email</p>
+                            <p className="text-[#4C1F7A] font-semibold break-words">{detalleEstudiante?.email ?? '—'}</p>
+                          </div>
+                          <div>
+                            <p className="text-xs text-gray-500">Idioma preferido</p>
+                            <p className="text-[#4C1F7A] font-semibold">{detalleEstudiante?.idiomaPreferido ?? '—'}</p>
+                          </div>
+                          <div>
+                            <p className="text-xs text-gray-500">Fecha registro</p>
+                            <p className="text-[#4C1F7A] font-semibold">{detalleEstudiante?.fechaRegistro ? new Date(detalleEstudiante.fechaRegistro).toLocaleString() : '—'}</p>
+                          </div>
+                          <div>
+                            <p className="text-xs text-gray-500">URL de imagen</p>
+                            <p className="text-[#4C1F7A] font-semibold">{detalleEstudiante?.urlImage ?? '—'}</p>
+                          </div>
+                          <div>
+                            <p className="text-xs text-gray-500">Imagen Public ID</p>
+                            <p className="text-[#4C1F7A] font-semibold">{detalleEstudiante?.imagenPublicId ?? '—'}</p>
+                          </div>
+                          <div>
+                            <p className="text-xs text-gray-500">Nivel Academico</p>
+                            <p className="text-[#4C1F7A] font-semibold">{detalleEstudiante?.nivelAcademico ?? '—'}</p>
                           </div>
                         </div>
-                      </>
+                      </div>
                     )}
 
-                    {/* DOCENTE: mostrar detalle completo */}
+                    {/* DOCENTE */}
                     {selectedUser.rol?.toUpperCase() === 'DOCENTE' && (
                       <div className="bg-white border border-[#4C1F7A]/20 p-5 rounded-2xl shadow-sm">
                         <div className="flex flex-col gap-3 text-sm">
@@ -617,7 +623,7 @@ export default function Usuarios() {
                       </div>
                     )}
 
-                    {/* ADMIN INSTITUCIONAL: mostrar detalle completo */}
+                    {/* ADMIN INSTITUCIONAL */}
                     {(selectedUser.rol?.toUpperCase() === 'ADMINISTRADOR_INSTITUCIONAL' || selectedUser.rol?.toUpperCase() === 'ADMIN INSTITUCIONAL' || selectedUser.rol?.toUpperCase() === 'ADMIN_INSTITUCIONAL') && (
                       <div className="bg-white border border-[#4C1F7A]/20 p-5 rounded-2xl shadow-sm">
                         <div className="flex flex-col gap-3 text-sm">
@@ -677,9 +683,6 @@ export default function Usuarios() {
                   // EDIT mode: inputs controlados usando form states
                   <div className="space-y-6">
                     <div className="grid grid-cols-1 gap-5">
-                      
-  
-
                       {/* ESTUDIANTE edit fields */}
                       {selectedUser.rol?.toUpperCase() === 'ESTUDIANTE' && formEstudiante && (
                         <>
@@ -760,4 +763,4 @@ export default function Usuarios() {
     </div>
   );
 }
-        
+//

@@ -41,7 +41,7 @@ export default function Login({ onLogin }: LoginProps) {
   }
 
   const {data, loading, error,fetchData} = useAxios<LoginDTO>({
-    url: "http://localhost:8080/sistema/login",
+    url: "/sistema/login",
     method: "POST",
     body: loginDTO,
     manual: true

@@ -21,7 +21,7 @@ import { useAuthAxios } from '../../api/useAuthAxios';
 export default function Tutorias() {
   const token = localStorage.getItem("token");
   const { data, loading, error } = useAuthAxios<TutoriaDTO[]>({
-    url: "http://localhost:8080/administracion-tutoria-sistema/info?page=0&size=10",
+    url: "/administracion-tutoria-sistema/info?page=0&size=10",
     token: token ?? "",
     method: "GET"
   });

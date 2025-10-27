@@ -18,7 +18,7 @@ import { DashboardDTO } from '../../types/DashboardDTO';
 export default function DashboardGlobal() {
   const token = localStorage.getItem("token");
   const { data, loading, error } = useAuthAxios<DashboardDTO>({
-    url: "http://localhost:8080/reporte",
+    url: "/reporte",
     token: token ?? "",
     method: "GET"
   });

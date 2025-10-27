@@ -24,7 +24,7 @@ export default function Pagos() {
 
   // Pedimos un arreglo de pagos
   const { data, loading, error } = useAuthAxios<PagoDTO[]>({
-    url: "http://localhost:8080/administracion-pago-sistema?page=0&size=10",
+    url: "/administracion-pago-sistema?page=0&size=10",
     token: token ?? "",
     method: "GET",
   });

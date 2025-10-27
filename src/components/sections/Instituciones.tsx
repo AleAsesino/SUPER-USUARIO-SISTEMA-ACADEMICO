@@ -1,5 +1,6 @@
 import { useState, useEffect } from 'react';
 import { motion } from 'framer-motion';
+import axios from 'axios';
 import { Edit, Eye, Trash2, Building2, Globe, Mail, Phone, MapPin, Users, BookOpen, GraduationCap, FileText, Loader2, AlertTriangle, Box } from 'lucide-react';
 import { Card, CardContent, CardHeader, CardTitle } from '../ui/card';
 import { Button } from '../ui/button';
@@ -24,11 +25,19 @@ import { InstitucionDTO } from '../../types/InstitucionDTO';
 import { useAuthAxios } from '../../api/useAuthAxios';
 
 export default function Instituciones() {
-  const token = localStorage.getItem("token");
+  const token = localStorage.getItem("token") ?? "";
+
+  // helper: resolver base URL usando VITE_API_URL (acepta rutas absolutas)
+  const resolveUrl = (u: string) => {
+    const base = (import.meta as any).env?.VITE_API_URL ?? "";
+    if (/^(https?:)?\/\//i.test(u)) return u;
+    if (!base) return u;
+    return `${base.replace(/\/$/, "")}/${u.replace(/^\//, "")}`;
+  };
 
   // Hook para traer la lista de instituciones desde el backend
   const { data, loading, error } = useAuthAxios<InstitucionDTO[]>({
-    url: "http://localhost:8080/administracion-institucion-sistema?page=0&size=10",
+    url: "/administracion-institucion-sistema?page=0&size=10",
     token: token ?? "",
     method: "GET"
   });
@@ -86,7 +95,7 @@ export default function Instituciones() {
     }
   };
 
-  // Acción: guardar cambios de edición -> PUT al backend, backend devuelve el DTO actualizado
+  // Acción: guardar cambios de edición -> PUT al backend (uso axios y resolveUrl)
   const handleSaveEdit = async () => {
     if (!formValues || !formValues.idInstitucion) {
       toast.error('Datos incompletos');
@@ -94,21 +103,17 @@ export default function Instituciones() {
     }
     setSaving(true);
     try {
-      const resp = await fetch("http://localhost:8080/administracion-institucion-sistema", {
+      const resp = await axios({
+        url: resolveUrl("/administracion-institucion-sistema"),
         method: 'PUT',
         headers: {
           'Content-Type': 'application/json',
           ...(token ? { Authorization: `Bearer ${token}` } : {})
         },
-        body: JSON.stringify(formValues),
+        data: formValues,
       });
 
-      if (!resp.ok) {
-        const txt = await resp.text();
-        throw new Error(txt || 'Error al actualizar institución');
-      }
-
-      const updated: InstitucionDTO = await resp.json();
+      const updated: InstitucionDTO = resp.data;
 
       // Reemplazar en lista local con el DTO actualizado que envía el backend
       setInstituciones(prev => prev.map(i => i.idInstitucion === updated.idInstitucion ? updated : i));
@@ -157,10 +162,6 @@ export default function Instituciones() {
 
   // ----------------------------------------------------------------------
   // RENDER PRINCIPAL
-  // Comentarios por componente y acciones:
-  // - Card: muestra resumen; onClick en la card abre detalle (handleCardClick)
-  // - Overlay decorativo usa pointer-events-none para no bloquear clicks en botones hijos
-  // - Botones "Ver", "Editar" y "Borrar" detienen propagación (stopPropagation) y ejecutan su acción
   // ----------------------------------------------------------------------
   return (
     <div className="space-y-10">
@@ -186,13 +187,11 @@ export default function Instituciones() {
               y: -8,
               boxShadow: '0 20px 40px rgba(33, 155, 157, 0.12)'
             }}
-            onClick={() => handleCardClick(inst)} // Acción: abrir detalle al click en la card
+            onClick={() => handleCardClick(inst)}
           >
             <Card className="h-full relative overflow-hidden group cursor-pointer">
-              {/* Overlay decorativo: pointer-events-none para no bloquear los botones internos */}
               <div className="absolute inset-0 bg-gradient-to-br from-[#219B9D]/10 to-transparent opacity-0 group-hover:opacity-100 transition-opacity duration-300 pointer-events-none" />
 
-              {/* Imagen / cabecera de la card */}
               <div className="relative h-48 overflow-hidden">
                 <ImageWithFallback
                   src={inst.urlImage}
@@ -216,7 +215,6 @@ export default function Instituciones() {
               </CardHeader>
 
               <CardContent className="space-y-5 pt-4">
-                {/* Contacto */}
                 <div className="space-y-3 text-sm">
                   <div className="flex items-center gap-2 text-gray-600">
                     <Mail className="w-4 h-4 text-[#219B9D]" />
@@ -230,7 +228,6 @@ export default function Instituciones() {
 
                 <div className="border-t border-gray-100"></div>
 
-                {/* Indicadores */}
                 <div className="grid grid-cols-2 gap-3">
                   <div className="px-3 py-2 rounded-lg text-center bg-gradient-to-br from-[#FF8000]/10 to-[#FF8000]/5 border border-[#FF8000]/20">
                     <div className="flex items-center justify-center gap-1 mb-1">
@@ -250,36 +247,32 @@ export default function Instituciones() {
 
                 <div className="border-t border-gray-100"></div>
 
-                {/* Botones de acción (cada botón detiene la propagación para no disparar el click de la card) */}
                 <div className="flex gap-3">
-                  {/* Acción: Ver - abre el sheet en modo view */}
                   <Button
                     size="sm"
                     variant="outline"
                     className="flex-1 hover:bg-[#219B9D] hover:text-white hover:border-[#219B9D] transition-all duration-300"
-                    onClick={(e) => { e.stopPropagation(); handleView(inst); }} // acción: ver
+                    onClick={(e) => { e.stopPropagation(); handleView(inst); }}
                   >
                     <Eye className="w-3 h-3 mr-1" />
                     Ver
                   </Button>
 
-                  {/* Acción: Editar - abre el sheet en modo edit */}
                   <Button
                     size="sm"
                     variant="outline"
                     className="flex-1 hover:bg-[#FF8000] hover:text-white hover:border-[#FF8000] transition-all duration-300"
-                    onClick={(e) => { e.stopPropagation(); handleEdit(inst); }} // acción: editar
+                    onClick={(e) => { e.stopPropagation(); handleEdit(inst); }}
                   >
                     <Edit className="w-3 h-3 mr-1" />
                     Editar
                   </Button>
 
-                  {/* Acción: Borrar/Desactivar - abre confirm dialog */}
                   <Button
                     size="sm"
                     variant="outline"
                     className="hover:bg-red-500 hover:text-white hover:border-red-500 transition-all duration-300"
-                    onClick={(e) => { e.stopPropagation(); setDeleteDialog(inst.idInstitucion); }} // acción: desactivar/borrar
+                    onClick={(e) => { e.stopPropagation(); setDeleteDialog(inst.idInstitucion); }}
                   >
                     <Trash2 className="w-3 h-3" />
                   </Button>
@@ -334,7 +327,6 @@ export default function Instituciones() {
                 </div>
 
                 {viewMode === 'view' ? (
-                  // --- MODO VIEW: muestra datos (no editables) ---
                   <div className="space-y-6">
                     <div className="bg-gray-50 p-4 rounded-xl border border-gray-100">
                       <div className="flex items-center gap-2 mb-3">
@@ -436,10 +428,6 @@ export default function Instituciones() {
                       </div>
                     </div>
 
-                
-
-
-
                     <div className="bg-white border border-[#FF8000]/20 p-5 rounded-2xl shadow-sm">
                       <div className="flex items-center gap-3 mb-5 pb-4 border-b border-gray-100">
                         <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-[#FF8000] to-[#FF9933] flex items-center justify-center shadow-md">
@@ -452,7 +440,6 @@ export default function Instituciones() {
                       <div className="grid grid-cols-1 gap-4 text-sm">
                         <div className="space-y-1">
                           <div className="flex items-center gap-2">
-                            
                             <p className="text-xs text-gray-500">Idioma base</p>
                           </div>
                           <p className="text-[#4C1F7A] pl-6" style={{ fontFamily: 'Montserrat, sans-serif', fontWeight: 600 }}>
@@ -461,7 +448,6 @@ export default function Instituciones() {
                         </div>
                         <div className="space-y-1">
                           <div className="flex items-center gap-2">
-                            
                             <p className="text-xs text-gray-500">Registro</p>
                           </div>
                           <p className="text-[#4C1F7A] pl-6" style={{ fontFamily: 'Montserrat, sans-serif', fontWeight: 600 }}>
@@ -470,35 +456,14 @@ export default function Instituciones() {
                         </div>
                         <div className="space-y-1">
                           <div className="flex items-center gap-2">
-                            
                             <p className="text-xs text-gray-500">Id de imagen</p>
                           </div>
                           <p className="text-[#4C1F7A] pl-6" style={{ fontFamily: 'Montserrat, sans-serif', fontWeight: 600 }}>
                             {selectedInst.imagenPublicId || '—'}
                           </p>
                         </div>
-                        
                       </div>
                     </div>
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 
                     <div className="grid grid-cols-3 gap-3">
                       <Card className="bg-gradient-to-br from-[#FF8000] to-[#FF9933] border-0 shadow-lg overflow-hidden relative">
@@ -537,7 +502,6 @@ export default function Instituciones() {
                     </Button>
                   </div>
                 ) : (
-                  // --- MODO EDIT: inputs ligados a formValues, botón Guardar -> PUT ---
                   <div className="space-y-6">
                     <div>
                       <Label htmlFor="nombre">Nombre de la Institución</Label>
@@ -657,8 +621,6 @@ export default function Instituciones() {
                         </select>
                       </div>
                     </div>
-
-                    
 
                     <div className="flex gap-3 pt-6">
                       <Button
